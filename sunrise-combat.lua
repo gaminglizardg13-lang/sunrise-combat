@@ -80,6 +80,9 @@ if RunService:IsServer() then
 		elseif action == "GodMode" then
 			hum.MaxHealth = 1e6
 			hum.Health = 1e6
+		elseif action == "UndoGodMode" then
+			hum.MaxHealth = 100
+			hum.Health = 100
 		elseif action == "Cage" then
 			removeCage(targetId)
 			local folder = Instance.new("Folder")
@@ -167,31 +170,35 @@ local function connect(signal, fn)
 	return c
 end
 
+local exclusiveTargetUserId = nil -- when set, aimbot/lock only target this player's UserId
+
 local State = {
 	Freecam = false, Xray = false, ShowPing = true, WalkOnWater = false,
 	Sprint = false, SilentAim = false, AutoClicker = false, AutoReconnect = false,
 	Aimbot = false, AimAlways = false, Lock = false, TeamCheck = false,
-	WallCheck = false, TargetNPCs = true, ShowFOV = true, AimDebug = false,
+	WallCheck = false, TargetNPCs = true, ShowFOV = true, AimDebug = true,
 	Prediction = false,
 	ESP = false, Names = true, Tracers = false, Crosshair = false,
 	Fullbright = false, CamFOV = false, ChatESP = false, HealthBar = true,
-	FadeESP = false, SkeletonESP = false, BoxESP = false, FriendsOnly = false,
-	NightVision = false, NoCamShake = false, FPSGraph = false, ServerStats = false,
+	FadeESP = false, BoxESP = false, FriendsOnly = false,
+	NightVision = false, FPSGraph = false, ServerStats = false,
 	Fly = false, Speed = false, JumpBoost = false, InfJump = false,
 	Noclip = false, ClickTP = false, LowGravity = false, AntiFall = false,
 	Bunnyhop = false, ShowVelocity = false,
+	Invincible = false, FastRegen = false,
 	Rainbow = true, Particles = true, ShowFPS = true, MuteSounds = false,
 }
 
 local Settings = {
 	AimFOV = 200, Smooth = 0.6, LockRange = 1000, AimPart = "Head",
-	ESPRange = 1500,
+	ESPRange = 1500, MaxESPTargets = 100,
 	FlySpeed = 70, WalkSpeed = 60, JumpPower = 100, CamFOV = 90,
 	BGSpeed = 1,
 	ClickerCPS = 10, Gravity = 196.2, NoclipSpeed = 60, SuperJumpPower = 200,
 	TimeOfDay = 14, FogDensity = 0,
 	HitboxFOV = 200, CrosshairSize = 16, HUDOpacity = 1, MenuScale = 1,
 	CrosshairStyle = "Cross",
+	RegenRate = 50,
 }
 
 local NONE = Enum.KeyCode.Unknown
@@ -248,7 +255,7 @@ local function bindName(bind)
 end
 
 ------------------------------------------------------------
--- GUI base (bigger window, more breathing room)
+-- GUI base
 ------------------------------------------------------------
 local gui = Instance.new("ScreenGui")
 gui.Name = "SunriseMenu"
@@ -459,7 +466,7 @@ local function addTab(name)
 end
 
 ------------------------------------------------------------
--- Widgets (taller rows, more padding, bigger text)
+-- Widgets
 ------------------------------------------------------------
 local Refresh, OnToggle = {}, {}
 local listening, dragging, windowDrag = nil, nil, nil
@@ -716,6 +723,12 @@ addHeader(priority, "MOVEMENT")
 addToggle(priority, "Walk On Water", "WalkOnWater")
 addToggle(priority, "Sprint (hold key)", "Sprint")
 addKeybind(priority, "Sprint Key", "SprintKey")
+addHeader(priority, "SURVIVAL")
+addToggle(priority, "Invincible (ignore damage, client-side)", "Invincible")
+addToggle(priority, "Fast Regen", "FastRegen")
+addSlider(priority, "Regen Rate (HP/sec)", "RegenRate", 5, 500, 0)
+addButton(priority, "Real God Mode (Self, via admin)", function() end)
+addButton(priority, "Remove God Mode (Self)", function() end)
 addHeader(priority, "COMBAT")
 addToggle(priority, "Silent Aim", "SilentAim")
 addHeader(priority, "UTILITY")
@@ -753,6 +766,56 @@ addHeader(combat, "FOV")
 addToggle(combat, "Show FOV Circle", "ShowFOV")
 addSlider(combat, "Aim FOV Radius", "AimFOV", 30, 800, 0)
 addSlider(combat, "Hitbox FOV (separate)", "HitboxFOV", 30, 800, 0)
+
+addHeader(combat, "EXCLUSIVE TARGET (aim/lock only on this player)")
+local exclusiveLabel = addLabel(combat, "Targeting: Everyone (no exclusive target set)")
+local exclusiveListHolder = Instance.new("Frame")
+exclusiveListHolder.Size = UDim2.new(1, 0, 0, 0)
+exclusiveListHolder.AutomaticSize = Enum.AutomaticSize.Y
+exclusiveListHolder.BackgroundTransparency = 1
+exclusiveListHolder.Parent = combat
+Instance.new("UIListLayout", exclusiveListHolder).Padding = UDim.new(0, 8)
+
+local function setExclusiveTarget(userId, displayName)
+	exclusiveTargetUserId = userId
+	exclusiveLabel.Text = userId and ("Targeting: " .. displayName .. " ONLY") or "Targeting: Everyone (no exclusive target set)"
+end
+
+local function rebuildExclusiveList()
+	for _, child in ipairs(exclusiveListHolder:GetChildren()) do
+		if child:IsA("Frame") then child:Destroy() end
+	end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= lp then
+			local row = rowBase(exclusiveListHolder, 44)
+			rowLabel(row, plr.DisplayName .. "  (@" .. plr.Name .. ")", 110)
+			local b = Instance.new("TextButton")
+			b.AnchorPoint = Vector2.new(1, 0.5)
+			b.Position = UDim2.new(1, -14, 0.5, 0)
+			b.Size = UDim2.fromOffset(96, 28)
+			b.BackgroundColor3 = C.accent
+			b.Font = Enum.Font.GothamBold
+			b.TextSize = 12
+			b.TextColor3 = Color3.new(1, 1, 1)
+			b.Text = "Target Him"
+			b.Parent = row
+			Instance.new("UICorner", b).CornerRadius = UDim.new(0, 7)
+			b.MouseButton1Click:Connect(function()
+				setExclusiveTarget(plr.UserId, plr.DisplayName)
+			end)
+		end
+	end
+end
+rebuildExclusiveList()
+connect(Players.PlayerAdded, rebuildExclusiveList)
+connect(Players.PlayerRemoving, function(plr)
+	if exclusiveTargetUserId == plr.UserId then setExclusiveTarget(nil) end
+	task.defer(rebuildExclusiveList)
+end)
+addButton(combat, "Clear Exclusive Target (target everyone again)", function()
+	setExclusiveTarget(nil)
+end)
+
 addHeader(combat, "UTILITY")
 addButton(combat, "Distance Checker (click a point)", function() end)
 
@@ -761,11 +824,12 @@ addToggle(visuals, "ESP / Wallhack", "ESP", "ESP")
 addToggle(visuals, "Name + Health + Distance", "Names")
 addToggle(visuals, "Health Bar Overlay", "HealthBar")
 addToggle(visuals, "Fade ESP by Distance", "FadeESP")
-addToggle(visuals, "Box ESP", "BoxESP")
+addToggle(visuals, "Box ESP (2D rectangle)", "BoxESP")
 addToggle(visuals, "Friends-Only ESP", "FriendsOnly")
 addToggle(visuals, "Tracers", "Tracers", "Tracers")
 addToggle(visuals, "Chat ESP (floating messages)", "ChatESP")
 addSlider(visuals, "ESP Range", "ESPRange", 100, 5000, 0)
+addSlider(visuals, "Max ESP Targets", "MaxESPTargets", 10, 150, 0)
 addHeader(visuals, "WORLD / SCREEN")
 addToggle(visuals, "Fullbright", "Fullbright", "Fullbright")
 addToggle(visuals, "Night Vision", "NightVision")
@@ -1139,7 +1203,7 @@ timerDisplay.Parent = gui
 
 local aimDebug = Instance.new("TextLabel")
 aimDebug.Position = UDim2.fromOffset(10, 46)
-aimDebug.Size = UDim2.fromOffset(420, 18)
+aimDebug.Size = UDim2.fromOffset(460, 18)
 aimDebug.BackgroundTransparency = 1
 aimDebug.Font = Enum.Font.GothamBold
 aimDebug.TextSize = 12
@@ -1210,11 +1274,30 @@ local function getPart(char)
 	return char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
 end
 
+-- base validity: used by ESP, never exclusive-filtered
 local function isValid(char)
 	local hum = chars[char]
 	if not hum or not char.Parent or hum.Health <= 0 then return false end
 	if not passesFilter(char) then return false end
 	return getPart(char) ~= nil
+end
+
+-- aim-only validity: base validity PLUS the exclusive target filter (if one is set)
+local function isAimValid(char)
+	if not isValid(char) then return false end
+	if exclusiveTargetUserId then
+		local plr = Players:GetPlayerFromCharacter(char)
+		if not plr or plr.UserId ~= exclusiveTargetUserId then return false end
+	end
+	return true
+end
+
+local function getExclusiveCharacter()
+	if not exclusiveTargetUserId then return nil end
+	local plr = Players:GetPlayerByUserId(exclusiveTargetUserId)
+	local char = plr and plr.Character
+	if char and isAimValid(char) then return char end
+	return nil
 end
 
 local rayParams = RaycastParams.new()
@@ -1238,38 +1321,104 @@ local function predictPosition(char, part)
 	return part.Position + vel * 0.15
 end
 
+-- distance-aware FOV scaling: far targets get a much bigger effective pick radius
+local function scaledFOVFor(distFromCam)
+	return Settings.AimFOV * math.clamp(distFromCam / 30, 1, 6)
+end
+
+------------------------------------------------------------
+-- Smarter target picking: scores every candidate instead of
+-- taking the first match, and has a small bias toward whatever
+-- it is already tracking so it doesn't flicker between two
+-- close targets every frame.
+------------------------------------------------------------
+local lastCursorTarget = nil
+local lastLockTarget = nil
+
 local function getClosestToCursor()
-	local center = aimCenter()
-	local best, bestDist = nil, Settings.AimFOV
-	for char in pairs(chars) do
-		if isValid(char) then
+	if exclusiveTargetUserId then
+		local char = getExclusiveCharacter()
+		if char then
 			local part = getPart(char)
-			local sp, onScreen = cam:WorldToViewportPoint(predictPosition(char, part))
+			local pos = predictPosition(char, part)
+			local sp, onScreen = cam:WorldToViewportPoint(pos)
+			if onScreen and (not State.WallCheck or isVisible(char, part)) then
+				lastCursorTarget = char
+				return char
+			end
+		end
+		lastCursorTarget = nil
+		return nil
+	end
+
+	local center = aimCenter()
+	local candidates = {}
+	for char in pairs(chars) do
+		if isAimValid(char) then
+			local part = getPart(char)
+			local pos = predictPosition(char, part)
+			local sp, onScreen = cam:WorldToViewportPoint(pos)
 			if onScreen then
+				local distFromCam = (cam.CFrame.Position - pos).Magnitude
+				local fov = scaledFOVFor(distFromCam)
 				local d = (Vector2.new(sp.X, sp.Y) - center).Magnitude
-				if d < bestDist and (not State.WallCheck or isVisible(char, part)) then
-					best, bestDist = char, d
+				if d < fov and (not State.WallCheck or isVisible(char, part)) then
+					local score = d
+					if char == lastCursorTarget then score *= 0.7 end
+					table.insert(candidates, { char = char, score = score })
 				end
 			end
 		end
 	end
-	return best
+
+	if #candidates == 0 then
+		lastCursorTarget = nil
+		return nil
+	end
+
+	table.sort(candidates, function(a, b) return a.score < b.score end)
+	lastCursorTarget = candidates[1].char
+	return lastCursorTarget
 end
 
 local function getClosestToMe()
 	local root = lp.Character and lp.Character:FindFirstChild("HumanoidRootPart")
 	local origin = root and root.Position or cam.CFrame.Position
-	local best, bestDist = nil, Settings.LockRange
+
+	if exclusiveTargetUserId then
+		local char = getExclusiveCharacter()
+		if char then
+			local part = getPart(char)
+			if not State.WallCheck or isVisible(char, part) then
+				lastLockTarget = char
+				return char, (part.Position - origin).Magnitude
+			end
+		end
+		lastLockTarget = nil
+		return nil
+	end
+
+	local candidates = {}
 	for char in pairs(chars) do
-		if isValid(char) then
+		if isAimValid(char) then
 			local part = getPart(char)
 			local d = (part.Position - origin).Magnitude
-			if d < bestDist and (not State.WallCheck or isVisible(char, part)) then
-				best, bestDist = char, d
+			if d < Settings.LockRange and (not State.WallCheck or isVisible(char, part)) then
+				local score = d
+				if char == lastLockTarget then score *= 0.85 end
+				table.insert(candidates, { char = char, score = score, dist = d })
 			end
 		end
 	end
-	return best, bestDist
+
+	if #candidates == 0 then
+		lastLockTarget = nil
+		return nil
+	end
+
+	table.sort(candidates, function(a, b) return a.score < b.score end)
+	lastLockTarget = candidates[1].char
+	return candidates[1].char, candidates[1].dist
 end
 
 ------------------------------------------------------------
@@ -1285,7 +1434,7 @@ local function aimStep(dt)
 
 	if State.Lock then
 		lockTimer -= dt
-		if lockTimer <= 0 or not (lockTarget and isValid(lockTarget)) then
+		if lockTimer <= 0 or not (lockTarget and isAimValid(lockTarget)) then
 			lockTimer = 0.1
 			local dist
 			lockTarget, dist = getClosestToMe()
@@ -1308,11 +1457,12 @@ local function aimStep(dt)
 
 	if State.AimDebug then
 		local count = 0
-		for char in pairs(chars) do if isValid(char) then count += 1 end end
+		for char in pairs(chars) do if isAimValid(char) then count += 1 end end
 		aimDebug.Visible = true
-		aimDebug.Text = string.format("AIM: %s | holding: %s | valid targets: %d | aiming: %s",
+		aimDebug.Text = string.format("AIM: %s | holding: %s | valid targets: %d | aiming: %s%s",
 			State.Aimbot and "ON" or "OFF", tostring(holding), count,
-			target and target.Name or "none")
+			target and target.Name or "none",
+			exclusiveTargetUserId and " | EXCLUSIVE MODE" or "")
 	else
 		aimDebug.Visible = false
 	end
@@ -1328,7 +1478,9 @@ local function aimStep(dt)
 			local want = predictPosition(target, part) - pos
 			if want.Magnitude > 0.01 then
 				want = want.Unit
-				local a = (Settings.Smooth >= 1) and 1 or (1 - (1 - Settings.Smooth) ^ (dt * 60))
+				local distFromCam = (cam.CFrame.Position - part.Position).Magnitude
+				local rangeBoost = math.clamp(distFromCam / 70, 1, 4)
+				local a = (Settings.Smooth >= 1) and 1 or (1 - (1 - math.min(Settings.Smooth * rangeBoost, 0.98)) ^ (dt * 60))
 				local look = (aimLook or cam.CFrame.LookVector):Lerp(want, a)
 				if look.Magnitude < 0.01 then look = want end
 				aimLook = look.Unit
@@ -1359,21 +1511,28 @@ RunService:BindToRenderStep("NeonCamFOV", Enum.RenderPriority.Camera.Value + 2, 
 end)
 
 ------------------------------------------------------------
--- ESP (~15 Hz)
+-- ESP (~15 Hz) — outline uses BoxHandleAdornment instead of
+-- Highlight. Highlight silently stops rendering after roughly
+-- 30 instances; BoxHandleAdornment has no such cap, so
+-- "Max ESP Targets" below is a real, adjustable limit.
 ------------------------------------------------------------
+local espFolder = Instance.new("Folder")
+espFolder.Name = "SunriseESPAdornments"
+espFolder.Parent = workspace
+
 local esp = {}
 local boxESPFrames = {}
 
 local function clearESP(char)
 	local e = esp[char]
 	if e then
-		e.hl:Destroy()
+		e.box:Destroy()
 		e.bb:Destroy()
 		esp[char] = nil
 	end
-	local box = boxESPFrames[char]
-	if box then
-		box:Destroy()
+	local box2d = boxESPFrames[char]
+	if box2d then
+		box2d:Destroy()
 		boxESPFrames[char] = nil
 	end
 end
@@ -1389,102 +1548,115 @@ local function updateESP()
 		if not chars[char] or not char.Parent then clearESP(char) end
 	end
 
+	local candidates = {}
 	for char, hum in pairs(chars) do
 		local head = char.Parent and (char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart"))
-		local show = head and hum.Health > 0 and passesFilter(char)
-			and (head.Position - camPos).Magnitude <= Settings.ESPRange
-		if show then
-			local dist = (head.Position - camPos).Magnitude
-			local e = esp[char]
-			if not e then
-				local hl = Instance.new("Highlight")
-				hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-				hl.FillTransparency = 0.55
-				hl.OutlineColor = Color3.new(1, 1, 1)
-				hl.Parent = char
+		if head and hum.Health > 0 and passesFilter(char)
+			and (head.Position - camPos).Magnitude <= Settings.ESPRange then
+			table.insert(candidates, { char = char, hum = hum, head = head, dist = (head.Position - camPos).Magnitude })
+		end
+	end
+	table.sort(candidates, function(a, b) return a.dist < b.dist end)
 
-				local bb = Instance.new("BillboardGui")
-				bb.Size = UDim2.fromOffset(170, 54)
-				bb.StudsOffset = Vector3.new(0, 2.6, 0)
-				bb.AlwaysOnTop = true
-				bb.Adornee = head
-				bb.Parent = head
+	local keep = {}
+	for i, c in ipairs(candidates) do
+		if i > Settings.MaxESPTargets then break end
+		keep[c.char] = true
 
-				local tl = Instance.new("TextLabel")
-				tl.Size = UDim2.new(1, 0, 0, 36)
-				tl.BackgroundTransparency = 1
-				tl.Font = Enum.Font.GothamBold
-				tl.TextSize = 13
-				tl.TextColor3 = Color3.new(1, 1, 1)
-				tl.TextStrokeTransparency = 0
-				tl.Parent = bb
+		local char, hum, head, dist = c.char, c.hum, c.head, c.dist
+		local e = esp[char]
+		if not e then
+			local box = Instance.new("BoxHandleAdornment")
+			box.Adornee = head
+			box.AlwaysOnTop = true
+			box.ZIndex = 0
+			box.Size = Vector3.new(4, 6, 4)
+			box.Transparency = 0.45
+			box.Parent = espFolder
 
-				local barBg = Instance.new("Frame")
-				barBg.Size = UDim2.new(1, 0, 0, 6)
-				barBg.Position = UDim2.new(0, 0, 1, -8)
-				barBg.BackgroundColor3 = Color3.fromRGB(10, 6, 28)
-				barBg.BorderSizePixel = 0
-				barBg.Parent = bb
-				local barFill = Instance.new("Frame")
-				barFill.Size = UDim2.fromScale(1, 1)
-				barFill.BackgroundColor3 = Color3.fromRGB(0, 255, 100)
-				barFill.BorderSizePixel = 0
-				barFill.Parent = barBg
+			local bb = Instance.new("BillboardGui")
+			bb.Size = UDim2.fromOffset(170, 54)
+			bb.StudsOffset = Vector3.new(0, 2.6, 0)
+			bb.AlwaysOnTop = true
+			bb.Adornee = head
+			bb.Parent = head
 
-				e = { hl = hl, bb = bb, label = tl, barBg = barBg, barFill = barFill }
-				esp[char] = e
+			local tl = Instance.new("TextLabel")
+			tl.Size = UDim2.new(1, 0, 0, 36)
+			tl.BackgroundTransparency = 1
+			tl.Font = Enum.Font.GothamBold
+			tl.TextSize = 13
+			tl.TextColor3 = Color3.new(1, 1, 1)
+			tl.TextStrokeTransparency = 0
+			tl.Parent = bb
+
+			local barBg = Instance.new("Frame")
+			barBg.Size = UDim2.new(1, 0, 0, 6)
+			barBg.Position = UDim2.new(0, 0, 1, -8)
+			barBg.BackgroundColor3 = Color3.fromRGB(10, 6, 28)
+			barBg.BorderSizePixel = 0
+			barBg.Parent = bb
+			local barFill = Instance.new("Frame")
+			barFill.Size = UDim2.fromScale(1, 1)
+			barFill.BackgroundColor3 = Color3.fromRGB(0, 255, 100)
+			barFill.BorderSizePixel = 0
+			barFill.Parent = barBg
+
+			e = { box = box, bb = bb, label = tl, barBg = barBg, barFill = barFill }
+			esp[char] = e
+		end
+
+		if State.FadeESP then
+			e.box.Transparency = math.clamp(dist / Settings.ESPRange, 0.2, 0.85)
+		else
+			e.box.Transparency = 0.45
+		end
+		local frac = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
+		e.box.Color3 = Color3.fromHSV(frac * 0.33, 1, 1)
+		e.bb.Enabled = State.Names
+		e.barBg.Visible = State.HealthBar
+		if State.HealthBar then
+			e.barFill.Size = UDim2.new(frac, 0, 1, 0)
+			e.barFill.BackgroundColor3 = Color3.fromHSV(frac * 0.33, 1, 1)
+		end
+		if State.Names then
+			local plr = Players:GetPlayerFromCharacter(char)
+			e.label.Text = string.format("%s\n%d HP | %d studs",
+				plr and plr.DisplayName or char.Name,
+				math.floor(hum.Health), math.floor(dist))
+		end
+
+		if State.BoxESP then
+			local box2d = boxESPFrames[char]
+			if not box2d then
+				box2d = Instance.new("Frame")
+				box2d.BackgroundTransparency = 1
+				box2d.BorderSizePixel = 0
+				box2d.Parent = gui
+				local bs = Instance.new("UIStroke", box2d)
+				bs.Color = C.on
+				bs.Thickness = 2
+				boxESPFrames[char] = box2d
 			end
-			if State.FadeESP then
-				local fade = math.clamp(dist / Settings.ESPRange, 0.2, 0.85)
-				e.hl.FillTransparency = fade
+			local top, onTop = cam:WorldToViewportPoint(head.Position + Vector3.new(0, 1.2, 0))
+			local bottom, onBottom = cam:WorldToViewportPoint(head.Position - Vector3.new(0, 3, 0))
+			if onTop and onBottom then
+				local h = math.abs(top.Y - bottom.Y)
+				local w = h * 0.55
+				box2d.Visible = true
+				box2d.Size = UDim2.fromOffset(w, h)
+				box2d.Position = UDim2.fromOffset(top.X - w / 2, top.Y)
 			else
-				e.hl.FillTransparency = 0.55
-			end
-			local frac = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
-			e.hl.FillColor = Color3.fromHSV(frac * 0.33, 1, 1)
-			e.bb.Enabled = State.Names
-			e.barBg.Visible = State.HealthBar
-			if State.HealthBar then
-				e.barFill.Size = UDim2.new(frac, 0, 1, 0)
-				e.barFill.BackgroundColor3 = Color3.fromHSV(frac * 0.33, 1, 1)
-			end
-			if State.Names then
-				local plr = Players:GetPlayerFromCharacter(char)
-				e.label.Text = string.format("%s\n%d HP | %d studs",
-					plr and plr.DisplayName or char.Name,
-					math.floor(hum.Health), math.floor(dist))
-			end
-
-			if State.BoxESP then
-				local box = boxESPFrames[char]
-				if not box then
-					box = Instance.new("Frame")
-					box.BackgroundTransparency = 1
-					box.BorderSizePixel = 0
-					box.Parent = gui
-					local bs = Instance.new("UIStroke", box)
-					bs.Color = C.on
-					bs.Thickness = 2
-					boxESPFrames[char] = box
-				end
-				local top, onTop = cam:WorldToViewportPoint(head.Position + Vector3.new(0, 1.2, 0))
-				local bottom, onBottom = cam:WorldToViewportPoint(head.Position - Vector3.new(0, 3, 0))
-				if onTop and onBottom then
-					local h = math.abs(top.Y - bottom.Y)
-					local w = h * 0.55
-					box.Visible = true
-					box.Size = UDim2.fromOffset(w, h)
-					box.Position = UDim2.fromOffset(top.X - w / 2, top.Y)
-				else
-					box.Visible = false
-				end
-			else
-				local box = boxESPFrames[char]
-				if box then box.Visible = false end
+				box2d.Visible = false
 			end
 		else
-			clearESP(char)
+			local box2d = boxESPFrames[char]
+			if box2d then box2d.Visible = false end
 		end
+	end
+
+	for char in pairs(esp) do
+		if not keep[char] then clearESP(char) end
 	end
 end
 
@@ -1675,6 +1847,38 @@ pcall(function()
 			pcall(function() TeleportService:Teleport(game.PlaceId, lp) end)
 		end
 	end)
+end)
+
+------------------------------------------------------------
+-- Invincible / Fast Regen (client-side health control)
+------------------------------------------------------------
+local lastKnownHealth = {}
+local healthConn = nil
+local function hookHealth(char)
+	if healthConn then healthConn:Disconnect() end
+	local hum = char:WaitForChild("Humanoid", 5)
+	if not hum then return end
+	lastKnownHealth[hum] = hum.Health
+	healthConn = hum.HealthChanged:Connect(function(newHealth)
+		if State.Invincible and newHealth < (lastKnownHealth[hum] or newHealth) and newHealth > 0 then
+			hum.Health = lastKnownHealth[hum]
+		else
+			lastKnownHealth[hum] = newHealth
+		end
+	end)
+end
+if lp.Character then task.spawn(hookHealth, lp.Character) end
+connect(lp.CharacterAdded, function(c) task.spawn(hookHealth, c) end)
+
+connect(RunService.Heartbeat, function(dt)
+	if State.FastRegen then
+		local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
+		if hum and hum.Health > 0 and hum.Health < hum.MaxHealth then
+			local newHealth = math.min(hum.Health + Settings.RegenRate * dt, hum.MaxHealth)
+			hum.Health = newHealth
+			lastKnownHealth[hum] = newHealth
+		end
+	end
 end)
 
 ------------------------------------------------------------
@@ -1886,7 +2090,7 @@ connect(RunService.Heartbeat, function()
 		end
 	elseif flying then
 		flying = false
-		hum.PlatformStand = false
+		if not State.Noclip then hum.PlatformStand = false end
 	end
 end)
 
@@ -1904,6 +2108,9 @@ local function hookSpeed(char)
 end
 if lp.Character then task.spawn(hookSpeed, lp.Character) end
 
+------------------------------------------------------------
+-- Noclip
+------------------------------------------------------------
 connect(RunService.Stepped, function(_, dt)
 	if State.Bunnyhop then
 		local hum = lp.Character and lp.Character:FindFirstChildOfClass("Humanoid")
@@ -1914,7 +2121,6 @@ connect(RunService.Stepped, function(_, dt)
 
 	if not State.Noclip or not lp.Character then return end
 
-	-- disable collision every frame on every part, including ones added mid-animation
 	for _, p in ipairs(lp.Character:GetDescendants()) do
 		if p:IsA("BasePart") and p.CanCollide then
 			p.CanCollide = false
@@ -1924,7 +2130,7 @@ connect(RunService.Stepped, function(_, dt)
 	local root = lp.Character:FindFirstChild("HumanoidRootPart")
 	local hum = lp.Character:FindFirstChildOfClass("Humanoid")
 	if root and hum then
-		hum.PlatformStand = true -- stop the Humanoid's own physics from fighting our movement
+		hum.PlatformStand = true
 
 		if not State.Fly then
 			local dir = Vector3.zero
@@ -1956,10 +2162,10 @@ end)
 
 connect(lp.CharacterAdded, function(c)
 	flying, speedApplied, jumpApplied = false, false, false
-	noclipTimer = 0
 	lockTarget = nil
 	currentEmoteTrack = nil
 	task.spawn(hookSpeed, c)
+	task.spawn(hookHealth, c)
 end)
 
 ------------------------------------------------------------
@@ -2184,6 +2390,18 @@ end)
 ------------------------------------------------------------
 local adminRemote = RS:WaitForChild("NeonAdminAction", 5)
 
+for _, child in ipairs(priority:GetChildren()) do
+	if child:IsA("TextButton") and child.Text == "Real God Mode (Self, via admin)" then
+		child.MouseButton1Click:Connect(function()
+			if adminRemote then adminRemote:FireServer("GodMode", lp.UserId) end
+		end)
+	elseif child:IsA("TextButton") and child.Text == "Remove God Mode (Self)" then
+		child.MouseButton1Click:Connect(function()
+			if adminRemote then adminRemote:FireServer("UndoGodMode", lp.UserId) end
+		end)
+	end
+end
+
 local playersPage = addTab("Players")
 addHeader(playersPage, "PLAYERS IN SERVER (admin actions require server-side admin check)")
 
@@ -2299,11 +2517,13 @@ addButton(playersPage, "Refresh List", rebuildPlayerList)
 addButton(settings, "Unload Menu", function()
 	for _, c in ipairs(conns) do c:Disconnect() end
 	if speedConn then speedConn:Disconnect() end
+	if healthConn then healthConn:Disconnect() end
 	pcall(function() RunService:UnbindFromRenderStep("NeonAim") end)
 	pcall(function() RunService:UnbindFromRenderStep("NeonCamFOV") end)
 	stopEmote()
 	for char in pairs(esp) do clearESP(char) end
 	for _, tr in pairs(tracers) do tr:Destroy() end
+	if espFolder then espFolder:Destroy() end
 	if State.Fullbright then OnToggle.Fullbright(false) end
 	if State.Xray then OnToggle.Xray(false) end
 	if cam then cam.FieldOfView = 70 end
